@@ -140,7 +140,7 @@ def test_complete_pipeline():
         from main_pipeline import Day1Pipeline
         
         # Test pipeline initialization
-        pipeline = Day1Pipeline("a43d06572c2fb3c2b1b6ccd76a8ce7e4")
+        pipeline = Day1Pipeline(os.environ.get("OPENWEATHER_API_KEY"))
         
         return True, "Pipeline initialization successful"
         

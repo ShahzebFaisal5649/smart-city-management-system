@@ -1,0 +1,6 @@
+data
+docs
+tests
+src
+*.py
+requirements.txt

@@ -1,34 +1,39 @@
 {
   "summary": {
     "pipeline_execution": {
-      "start_time": "2025-06-29T19:27:00.778844",
-      "end_time": "2025-06-29T19:29:32.067575",
-      "duration_minutes": 2.52
+      "start_time": "2026-12-28T21:08:35.551131",
+      "end_time": "2026-12-28T21:08:50.347397",
+      "duration_minutes": 0.25
     },
     "data_collection": {
-      "real_datasets_collected": 2,
+      "real_datasets_collected": 3,
       "synthetic_datasets_generated": 2,
-      "weather_data_available": true
+      "weather_data_available": false
     },
     "data_quality": {
-      "overall_quality_score": 98.75,
+      "overall_quality_score": 99.0,
       "quality_status": "Excellent",
       "total_issues": 1,
-      "datasets_validated": 4
+      "source_issues": [
+        "Healthcare 2014 Total Beds: malformed value '118,17' ignored"
+      ],
+      "datasets_validated": 5
     },
     "lahore_insights": {
-      "total_vehicles": 13494515,
+      "total_vehicles": 6663603,
       "vehicle_distribution": {
-        "Motor Cars, Jeeps and Station Wagons": 3001825,
-        "Motor Cycles and Scoo- ters": 9359342,
-        "Trucks": 89364,
-        "Pick- ups/ Deli- very Vans": 251163,
-        "Mini Buses/ Buses/ Flying/ Luxury Coaches": 129830,
-        "Taxis": 55871,
-        "Auto Rick- shaws": 442965,
-        "Tractors": 152309,
-        "Other Vehicles": 11846
-      }
+        "Motor Cars, Jeeps and Station Wagons": 1499217,
+        "Motor Cycles and Scoo- ters": 4619091,
+        "Trucks": 43807,
+        "Pick- ups/ Deli- very Vans": 124299,
+        "Mini Buses/ Buses/ Flying/ Luxury Coaches": 64511,
+        "Taxis": 27627,
+        "Auto Rick- shaws": 220210,
+        "Tractors": 58965,
+        "Other Vehicles": 5876
+      },
+      "accident_records": 14,
+      "accident_year_range": "2011-2019"
     },
     "day2_readiness": {
       "required_components": [
@@ -39,17 +44,19 @@
       ],
       "available_components": [
         "traffic_vehicles",
+        "traffic_accidents",
         "healthcare",
         "synthetic_energy",
         "synthetic_emergency"
       ],
-      "readiness_score": 0.75,
+      "readiness_score": 1.0,
       "export_files_created": 6
     }
   },
   "datasets": {
     "collected": [
       "traffic_vehicles",
+      "traffic_accidents",
       "healthcare"
     ],
     "synthetic": [
@@ -57,14 +64,14 @@
       "emergency"
     ]
   },
-  "quality_score": 98.75,
+  "quality_score": 99.0,
   "export_files": {
-    "traffic_vehicles": "data/processed\\traffic_vehicles_20250629_192922.csv",
-    "healthcare": "data/processed\\healthcare_20250629_192922.csv",
-    "synthetic_energy": "data/processed\\synthetic_energy_20250629_192922.csv",
-    "synthetic_emergency": "data/processed\\synthetic_emergency_20250629_192922.csv",
-    "weather": "data/processed\\weather_data_20250629_192922.json",
-    "validation": "data/processed\\validation_results_20250629_192922.json"
+    "traffic_vehicles": "data/output/traffic_vehicles_20261228_210849.csv",
+    "traffic_accidents": "data/output/traffic_accidents_20261228_210849.csv",
+    "healthcare": "data/output/healthcare_20261228_210849.csv",
+    "synthetic_energy": "data/output/synthetic_energy_20261228_210849.csv",
+    "synthetic_emergency": "data/output/synthetic_emergency_20261228_210849.csv",
+    "validation": "data/output/validation_results_20261228_210849.json"
   },
   "pipeline_success": true
 }

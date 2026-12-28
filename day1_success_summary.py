@@ -29,9 +29,9 @@ def show_day1_success():
         print(f"\n🏙️ LAHORE INSIGHTS")
         insights = summary['lahore_insights']
         print(f"Total Vehicles: {insights['total_vehicles']:,}")
-        print(f"Motorcycles: {insights['vehicle_distribution']['Motor Cycles and Scoo- ters']:,} (69.4%)")
-        print(f"Cars: {insights['vehicle_distribution']['Motor Cars, Jeeps and Station Wagons']:,} (22.2%)")
-        print(f"Rickshaws: {insights['vehicle_distribution']['Auto Rick- shaws']:,} (3.3%)")
+        print(f"Motorcycles: {insights['vehicle_distribution']['Motor Cycles and Scoo- ters']:,} ({insights['vehicle_distribution']['Motor Cycles and Scoo- ters'] / insights['total_vehicles']:.1%})")
+        print(f"Cars: {insights['vehicle_distribution']['Motor Cars, Jeeps and Station Wagons']:,} ({insights['vehicle_distribution']['Motor Cars, Jeeps and Station Wagons'] / insights['total_vehicles']:.1%})")
+        print(f"Rickshaws: {insights['vehicle_distribution']['Auto Rick- shaws']:,} ({insights['vehicle_distribution']['Auto Rick- shaws'] / insights['total_vehicles']:.1%})")
         
         print(f"\n📁 GENERATED FILES")
         for name, path in data['export_files'].items():
@@ -42,35 +42,7 @@ def show_day1_success():
         print(f"\n🚀 DAY 2 READINESS")
         readiness = summary['day2_readiness']
         print(f"Readiness Score: {readiness['readiness_score']:.0%}")
-        print(f"Available Components: {len(readiness['available_components'])}/4")
-        
-        print(f"\n✅ SUCCESS CRITERIA MET:")
-        print(f"✅ Quality Score > 95%: {data['quality_score']}%")
-        print(f"✅ All tests passed: 7/7")
-        print(f"✅ Real data processed: Lahore vehicles & healthcare")
-        print(f"✅ Synthetic data generated: Energy & emergency patterns")
-        print(f"✅ API integration working: Weather data collected")
-        print(f"✅ Export files created: Ready for Day 2")
-        
-        print(f"\n🎯 KEY ACHIEVEMENTS:")
-        print(f"• Processed 13.5M vehicle registration records")
-        print(f"• Generated 95K+ emergency service requests")
-        print(f"• Created 30-day energy consumption patterns")
-        print(f"• Validated data quality across all sources")
-        print(f"• Established modular pipeline architecture")
-        
-        print(f"\n📋 PORTFOLIO VALUE:")
-        print(f"• Real government data processing (Punjab)")
-        print(f"• Synthetic data generation capabilities")
-        print(f"• API integration and error handling")
-        print(f"• Data validation and quality assessment")
-        print(f"• Professional Git workflow and documentation")
-        
-        print(f"\n🚀 READY FOR DAY 2:")
-        print(f"• Traffic optimization algorithms")
-        print(f"• Accident prediction modeling")
-        print(f"• Route planning optimization")
-        print(f"• Emergency response algorithms")
+        print(f"Available Components: {round(readiness['readiness_score'] * len(readiness['required_components']))}/{len(readiness['required_components'])}")
         
         return True
         

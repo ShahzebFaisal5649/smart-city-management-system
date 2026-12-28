@@ -17,7 +17,7 @@ class SmartCityDataValidator:
         
         self.schemas = {
             'vehicles': ['Division/ District', 'Total', 'Motor Cars, Jeeps and Station Wagons'],
-            'accidents': ['YEAR ', 'PROVINCE', 'DISTRICT', 'ACCIDENT/CAUSALITIES', 'NO OF CASES'],
+            'accidents': ['YEAR', 'PROVINCE', 'DISTRICT', 'ACCIDENT/CAUSALITIES', 'NO OF CASES'],
             'healthcare': ['Year', 'Hospitals', 'Dispensaries', 'Total Beds'],
             'energy': ['timestamp', 'total_consumption_mw', 'residential_mw'],
             'emergency': ['request_id', 'timestamp', 'service_type', 'priority', 'status']
@@ -96,8 +96,8 @@ class SmartCityDataValidator:
             validation['issues'].append("No Lahore accident records found")
             validation['quality_score'] -= 30
         else:
-            if 'YEAR ' in lahore_records.columns:
-                years = pd.to_numeric(lahore_records['YEAR '], errors='coerce')
+            if 'YEAR' in lahore_records.columns:
+                years = pd.to_numeric(lahore_records['YEAR'], errors='coerce')
                 valid_years = years.dropna()
                 
                 if len(valid_years) != len(years):
@@ -165,6 +165,7 @@ class SmartCityDataValidator:
                     validation['issues'].append(f"Invalid values in {col}: {null_count}")
                     validation['quality_score'] -= 5
                 
+                numeric_values = numeric_values.dropna()
                 if len(numeric_values) > 1:
                     trend = numeric_values.iloc[-1] - numeric_values.iloc[0]
                     validation['trends'][col] = {

@@ -11,10 +11,12 @@ from typing import Dict, Optional, Tuple
 import warnings
 warnings.filterwarnings('ignore')
 
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
 class LahoreDataCollector:
     """Data collection pipeline for Lahore Smart City Management"""
     
-    def __init__(self, weather_api_key: str):
+    def __init__(self, weather_api_key: Optional[str] = None):
         self.weather_api_key = weather_api_key
         self.lahore_coords = {"lat": 31.5497, "lon": 74.3436}
         self.data_sources = {
@@ -23,7 +25,9 @@ class LahoreDataCollector:
             "healthcare": "data/processed/number-of-hospitals-dispensaries-maternity-rural-health-centre-and-number-of-beds-in-pakistan-2.csv",
             "traffic_annual": "data/processed/traffic-accidents-annual.xlsx"
         }
+        self.data_sources = {k: os.path.join(ROOT, v) for k, v in self.data_sources.items()}
         self.collected_data = {}
+        self.issues = []
     
     def collect_traffic_data(self) -> Dict:
         """Collect traffic data from vehicle registration and accidents"""
@@ -35,7 +39,8 @@ class LahoreDataCollector:
             df_vehicles.columns = df_vehicles.columns.str.strip()
             
             lahore_vehicles = df_vehicles[
-                df_vehicles['Division/ District'].str.contains('Lahore', case=False, na=False)
+                # exact match: "Lahore Divn." already includes the district and would double count
+                df_vehicles['Division/ District'].str.strip().str.lower() == 'lahore'
             ].copy()
             
             # Clean numeric columns
@@ -62,7 +67,7 @@ class LahoreDataCollector:
             ].copy()
             
             lahore_accidents['NO OF CASES'] = pd.to_numeric(lahore_accidents['NO OF CASES'], errors='coerce')
-            lahore_accidents['YEAR '] = pd.to_numeric(lahore_accidents['YEAR '], errors='coerce')
+            lahore_accidents['YEAR'] = pd.to_numeric(lahore_accidents['YEAR'], errors='coerce')
             
             traffic_data['accidents'] = lahore_accidents
             
@@ -75,6 +80,9 @@ class LahoreDataCollector:
     
     def collect_weather_data(self) -> Optional[Dict]:
         """Collect weather data from OpenWeatherMap API"""
+        if not self.weather_api_key:
+            print("OPENWEATHER_API_KEY is not set, skipping live weather")
+            return None
         try:
             url = f"http://api.openweathermap.org/data/2.5/weather"
             params = {
@@ -103,7 +111,8 @@ class LahoreDataCollector:
             return weather_data
             
         except Exception as e:
-            print(f"Error collecting weather data: {e}")
+            # the request URL carries the key, so only the error type is printed
+            print(f"Error collecting weather data: {type(e).__name__}")
             self.collected_data['weather'] = None
             return None
     
@@ -115,10 +124,12 @@ class LahoreDataCollector:
             # Clean numeric columns
             for col in df.columns:
                 if col != 'Year':
-                    df[col] = (df[col].astype(str)
-                             .str.replace(',', '')
-                             .str.replace('nan', '0'))
-                    df[col] = pd.to_numeric(df[col], errors='coerce').fillna(0)
+                    text = df[col].astype(str).str.strip()
+                    # a value such as "118,17" is a typo: report it instead of silently reading 11817
+                    ok = text.str.fullmatch(r'\d{1,3}(,\d{3})*|\d+')
+                    for year, value in zip(df.loc[~ok, 'Year'], text[~ok]):
+                        self.issues.append(f"Healthcare {year} {col.strip()}: malformed value '{value}' ignored")
+                    df[col] = pd.to_numeric(text.where(ok).str.replace(',', ''), errors='coerce')
             
             self.collected_data['healthcare'] = df
             return df

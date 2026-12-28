@@ -10,17 +10,18 @@ import random
 class LahoreSyntheticGenerator:
     """Generate synthetic data for missing smart city components"""
     
-    def __init__(self, base_population: int = 13000000):
+    def __init__(self, base_population: int = 13000000, end_date: Optional[datetime] = None):
         self.base_population = base_population
+        self.end_date = end_date or datetime.now()
         self.random_seed = 42
         np.random.seed(self.random_seed)
         random.seed(self.random_seed)
     
     def generate_energy_data(self, vehicle_count: int = 6663603) -> pd.DataFrame:
         """Generate synthetic energy consumption data for Lahore"""
-        end_date = datetime.now()
+        end_date = self.end_date
         start_date = end_date - timedelta(days=30)
-        date_range = pd.date_range(start=start_date, end=end_date, freq='H')
+        date_range = pd.date_range(start=start_date, end=end_date, freq='h')
         
         energy_data = []
         
@@ -73,9 +74,10 @@ class LahoreSyntheticGenerator:
         
         return pd.DataFrame(energy_data)
     
-    def generate_emergency_data(self, accident_data: Optional[pd.DataFrame] = None) -> pd.DataFrame:
+    def generate_emergency_data(self, accident_data: Optional[pd.DataFrame] = None,
+                                vehicle_count: int = 6663603) -> pd.DataFrame:
         """Generate synthetic emergency/311 service requests for Lahore"""
-        end_date = datetime.now()
+        end_date = self.end_date
         start_date = end_date - timedelta(days=90)
         
         emergency_data = []
@@ -90,7 +92,7 @@ class LahoreSyntheticGenerator:
         priorities = ['High', 'Medium', 'Low']
         statuses = ['Open', 'In Progress', 'Closed', 'Pending']
         
-        daily_requests = int((6663603 / 1000000) * 150)
+        daily_requests = int((vehicle_count / 1000000) * 150)
         
         current_date = start_date
         request_id = 1000000
@@ -140,8 +142,8 @@ class LahoreSyntheticGenerator:
                 else:
                     status = np.random.choice(statuses, p=[0.4, 0.4, 0.1, 0.1])
                 
-                lat = 31.5497 + np.random.normal(0, 0.1)
-                lon = 74.3436 + np.random.normal(0, 0.1)
+                lat = float(np.clip(31.5497 + np.random.normal(0, 0.1), 31.3, 31.8))
+                lon = float(np.clip(74.3436 + np.random.normal(0, 0.1), 74.0, 74.7))
                 
                 emergency_data.append({
                     'request_id': f"LHR{request_id}",
@@ -193,7 +195,7 @@ class LahoreSyntheticGenerator:
         """Generate all synthetic data components"""
         return {
             'energy': self.generate_energy_data(vehicle_count),
-            'emergency': self.generate_emergency_data(),
+            'emergency': self.generate_emergency_data(vehicle_count=vehicle_count),
             'generation_timestamp': datetime.now().isoformat(),
             'parameters': {
                 'base_population': self.base_population,

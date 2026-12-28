@@ -12,10 +12,13 @@ from data_collection import LahoreDataCollector
 from synthetic_generators import LahoreSyntheticGenerator  
 from data_validation import SmartCityDataValidator
 
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+OUTPUT_DIR = os.path.join(ROOT, "data", "output")
+
 class Day1Pipeline:
     """Complete Day 1 pipeline for Lahore Smart City"""
     
-    def __init__(self, weather_api_key: str):
+    def __init__(self, weather_api_key: Optional[str] = None):
         self.weather_api_key = weather_api_key
         self.collector = LahoreDataCollector(weather_api_key)
         self.generator = LahoreSyntheticGenerator()
@@ -48,6 +51,7 @@ class Day1Pipeline:
             self.results['weather_data'] = collection_results['weather']
         
         self.results['collected_data'] = datasets
+        self.results['source_issues'] = list(self.collector.issues)
         self.results['collection_status'] = collection_results['status']
         
         return datasets
@@ -83,7 +87,7 @@ class Day1Pipeline:
         
         return validation_results
     
-    def export_datasets(self, output_dir: str = "data/processed") -> Dict:
+    def export_datasets(self, output_dir: str = OUTPUT_DIR) -> Dict:
         """Export all datasets to files for Day 2 processing"""
         
         if not os.path.exists(output_dir):
@@ -115,6 +119,7 @@ class Day1Pipeline:
             json.dump(self.results['validation_results'], f, indent=2)
         export_paths['validation'] = validation_path
         
+        export_paths = {k: os.path.relpath(v, ROOT).replace(os.sep, '/') for k, v in export_paths.items()}
         self.results['export_paths'] = export_paths
         return export_paths
     
@@ -143,6 +148,7 @@ class Day1Pipeline:
                 'overall_quality_score': validation.get('overall_quality', 0),
                 'quality_status': validation.get('summary', {}).get('quality_status', 'Unknown'),
                 'total_issues': validation.get('summary', {}).get('total_issues', 0),
+                'source_issues': self.results.get('source_issues', []),
                 'datasets_validated': validation.get('summary', {}).get('datasets_validated', 0)
             }
         
@@ -163,7 +169,7 @@ class Day1Pipeline:
             accidents_df = self.results['collected_data']['traffic_accidents']
             summary['lahore_insights']['accident_records'] = len(accidents_df)
             
-            years = accidents_df['YEAR '].unique()
+            years = accidents_df['YEAR'].dropna().astype(int).unique()
             summary['lahore_insights']['accident_year_range'] = f"{min(years)}-{max(years)}"
         
         required_components = ['traffic_vehicles', 'traffic_accidents', 'energy', 'emergency']
@@ -187,7 +193,7 @@ class Day1Pipeline:
         duration = end_time - start_time
         return round(duration.total_seconds() / 60, 2)
     
-    def run_complete_pipeline(self, output_dir: str = "data/processed") -> Dict:
+    def run_complete_pipeline(self, output_dir: str = OUTPUT_DIR) -> Dict:
         """Execute complete Day 1 pipeline"""
         
         collected_datasets = self.execute_data_collection()
@@ -213,11 +219,7 @@ class Day1Pipeline:
 if __name__ == "__main__":
     import sys
     
-    API_KEY = "a43d06572c2fb3c2b1b6ccd76a8ce7e4"
-    
-    if not API_KEY:
-        print("Error: OpenWeatherMap API key required")
-        sys.exit(1)
+    API_KEY = os.environ.get("OPENWEATHER_API_KEY")
     
     pipeline = Day1Pipeline(weather_api_key=API_KEY)
     
@@ -229,8 +231,8 @@ if __name__ == "__main__":
         print(f"Datasets: {len(results['datasets']['collected'])} real, {len(results['datasets']['synthetic'])} synthetic")
         print(f"Export Files: {len(results['export_files'])}")
         
-        with open("day1_summary.json", 'w') as f:
-            json.dump(results, f, indent=2)
+        with open(os.path.join(ROOT, "day1_summary.json"), 'w') as f:
+            json.dump(results, f, indent=2, default=str)
         
         print("Summary saved to day1_summary.json")
         
