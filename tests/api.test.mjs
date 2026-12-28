@@ -3,8 +3,10 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { PGlite } from "@electric-sql/pglite";
 import { handle } from "../server/app.js";
+import { inCitySchema } from "../server/qualify.js";
 
-const db = new PGlite();
+const raw = new PGlite();
+const db = inCitySchema(raw);
 process.env.STAFF_CODE = "staff-code-for-tests";
 process.env.ADMIN_CODE = "admin-code-for-tests";
 
@@ -73,4 +75,9 @@ test("cross-site, content type and rate limits", async () => {
   let last;
   for (let i = 0; i < 10; i++) last = await guess("POST", "login", { email: "r@example.com", password: "wrong-password" });
   assert.equal(last.status, 429);
+});
+
+test("tables live in the city schema", async () => {
+  const { rows } = await raw.query("select table_schema, count(*)::int as n from information_schema.tables where table_name in ('users','sessions','requests','events','rate_limits') group by 1", []);
+  assert.deepEqual(rows, [{ table_schema: "city", n: 5 }]);
 });
