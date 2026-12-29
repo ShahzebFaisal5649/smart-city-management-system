@@ -2,6 +2,7 @@
 import { randomBytes, scrypt as scryptCb, timingSafeEqual, createHash } from "node:crypto";
 import { promisify } from "node:util";
 import { SCHEMA } from "./schema.js";
+import { DISTRICTS } from "./districts.js";
 
 const scrypt = promisify(scryptCb);
 export const TYPES = ["Road damage", "Street light", "Water supply", "Sewerage", "Garbage collection", "Traffic signal", "Other"];
@@ -9,6 +10,10 @@ export const PRIORITIES = ["low", "normal", "high"];
 export const STATUSES = ["open", "in progress", "resolved", "closed"];
 const ROLES = ["resident", "staff", "admin"];
 const WEEK = 7 * 24 * 3600;
+// Response targets set by this app, in hours from filing.
+export const TARGET_HOURS = { high: 48, normal: 168, low: 336 };
+const PHOTO_MAX = 280000; // characters of a base64 JPEG, about 200 KB
+const DONE = ["resolved", "closed"];
 
 class Fail extends Error {
   constructor(status, message) {
@@ -81,10 +86,18 @@ async function currentUser(db, req) {
 }
 
 const REQUEST = `select r.id, r.type, r.district, r.title, r.description, r.priority, r.status, r.created_at, r.updated_at,
-  r.author_id, a.name as author, r.assignee_id, s.name as assignee
+  r.author_id, a.name as author, r.assignee_id, s.name as assignee, r.landmark, r.shared, r.resolved_at, r.rating,
+  r.created_at + make_interval(hours => case r.priority when 'high' then ${TARGET_HOURS.high} when 'low' then ${TARGET_HOURS.low} else ${TARGET_HOURS.normal} end) as due_at,
+  exists(select 1 from photos p where p.request_id = r.id) as has_photo,
+  (select count(*)::int from supports v where v.request_id = r.id) as supporters
   from requests r join users a on a.id = r.author_id left join users s on s.id = r.assignee_id`;
 const isStaff = (u) => u.role === "staff" || u.role === "admin";
-const log = (db, requestId, userId, kind, body) => db.query(`insert into events (request_id, user_id, kind, body) values ($1, $2, $3, $4)`, [requestId, userId, kind, body]);
+const log = (db, requestId, userId, kind, body, internal = false) => db.query(`insert into events (request_id, user_id, kind, body, internal) values ($1, $2, $3, $4, $5)`, [requestId, userId, kind, body, internal]);
+
+function jpeg(value) {
+  if (typeof value !== "string" || value.length > PHOTO_MAX || !/^data:image\/jpeg;base64,\/9j\/[A-Za-z0-9+/]+={0,2}$/.test(value)) throw new Fail(400, "The photo must be a JPEG under 200 KB.");
+  return value;
+}
 
 async function findRequest(db, id, user) {
   const { rows } = await db.query(`${REQUEST} where r.id = $1`, [id]);
@@ -121,6 +134,7 @@ async function route(db, req, res, path, body) {
     const ok = rows[0] ? await checkPassword(password, rows[0].password) : (await hashPassword(password), false);
     if (!ok) throw new Fail(401, "Email or password is incorrect.");
     const { password: _, ...user } = rows[0];
+    await db.query(`delete from sessions where expires_at < now()`);
     await startSession(db, req, res, user);
     return { user };
   }
@@ -131,26 +145,73 @@ async function route(db, req, res, path, body) {
     return { ok: true };
   }
 
+  // open report counts per district for the public map: numbers only, no names or text
+  if (path === "city" && method === "GET") {
+    const { rows } = await db.query(`select district, count(*)::int as open from requests where status in ('open', 'in progress') group by district`);
+    return { districts: rows };
+  }
+
   const user = await currentUser(db, req);
   if (!user) throw new Fail(401, "Sign in to continue.");
 
+  if (path === "password" && method === "POST") {
+    await limit(db, `password:${user.id}`, 6, 900);
+    const current = text(body, "current", 1, 200), next = text(body, "next", 10, 200);
+    const { rows } = await db.query(`select password from users where id = $1`, [user.id]);
+    if (!(await checkPassword(current, rows[0].password))) throw new Fail(403, "Your current password is not correct.");
+    await db.query(`update users set password = $2 where id = $1`, [user.id, await hashPassword(next)]);
+    await db.query(`delete from sessions where user_id = $1 and token_hash <> $2`, [user.id, sha(tokenOf(req))]);
+    return { ok: true };
+  }
+  if (path === "community" && method === "GET") {
+    // only what the reporter agreed to share: no author, description or photo
+    const { rows } = await db.query(`select r.id, r.type, r.district, r.title, r.landmark, r.status, r.created_at, r.author_id = $1 as mine,
+      (select count(*)::int from supports v where v.request_id = r.id) as supporters,
+      exists(select 1 from supports v where v.request_id = r.id and v.user_id = $1) as supported
+      from requests r where r.shared and r.status in ('open', 'in progress') order by r.created_at desc limit 200`, [user.id]);
+    return { requests: rows };
+  }
+  const backing = /^community\/(\d{1,9})$/.exec(path);
+  if (backing && method === "POST") {
+    await limit(db, `support:${user.id}`, 60, 3600);
+    const id = +backing[1];
+    const { rows } = await db.query(`select author_id from requests where id = $1 and shared and status in ('open', 'in progress')`, [id]);
+    if (!rows[0]) throw new Fail(404, "Request not found.");
+    if (rows[0].author_id === user.id) throw new Fail(400, "This is your own report.");
+    if (body.support === false) await db.query(`delete from supports where request_id = $1 and user_id = $2`, [id, user.id]);
+    else await db.query(`insert into supports (request_id, user_id) values ($1, $2) on conflict do nothing`, [id, user.id]);
+    return { ok: true };
+  }
   if (path === "requests" && method === "GET") {
     const { rows } = await db.query(`${REQUEST} ${isStaff(user) ? "" : "where r.author_id = $1"} order by r.created_at desc limit 500`, isStaff(user) ? [] : [user.id]);
     return { requests: rows };
   }
   if (path === "requests" && method === "POST") {
     await limit(db, `create:${user.id}`, 20, 3600);
-    const values = [user.id, pick(body.type, TYPES, "request type"), text(body, "district", 2, 60), text(body, "title", 5, 120), text(body, "description", 10, 2000), pick(body.priority || "normal", PRIORITIES, "priority")];
-    const { rows } = await db.query(`insert into requests (author_id, type, district, title, description, priority) values ($1, $2, $3, $4, $5, $6) returning id`, values);
-    await log(db, rows[0].id, user.id, "created", "Request filed");
+    const values = [
+      user.id,
+      pick(body.type, TYPES, "request type"),
+      pick(body.district, DISTRICTS, "district"),
+      text(body, "title", 5, 120),
+      text(body, "description", 10, 2000),
+      pick(body.priority || "normal", PRIORITIES, "priority"),
+      body.landmark ? text(body, "landmark", 0, 120) : "",
+      body.shared === true,
+    ];
+    const photo = body.photo ? jpeg(body.photo) : null;
+    const { rows } = await db.query(`insert into requests (author_id, type, district, title, description, priority, landmark, shared) values ($1, $2, $3, $4, $5, $6, $7, $8) returning id`, values);
+    if (photo) await db.query(`insert into photos (request_id, data) values ($1, $2)`, [rows[0].id, photo]);
+    await log(db, rows[0].id, user.id, "created", photo ? "Request filed with a photo" : "Request filed");
     return { id: rows[0].id };
   }
   const one = /^requests\/(\d{1,9})$/.exec(path);
   if (one) {
     const id = +one[1], row = await findRequest(db, id, user);
     if (method === "GET") {
-      const { rows } = await db.query(`select e.id, e.kind, e.body, e.created_at, u.name as who, u.role from events e left join users u on u.id = e.user_id where e.request_id = $1 order by e.id`, [id]);
-      return { request: row, events: rows };
+      const { rows } = await db.query(`select e.id, e.kind, e.body, e.internal, e.created_at, u.name as who, u.role from events e left join users u on u.id = e.user_id
+        where e.request_id = $1 ${isStaff(user) ? "" : "and not e.internal"} order by e.id`, [id]);
+      const photo = row.has_photo ? (await db.query(`select data from photos where request_id = $1`, [id])).rows[0]?.data : null;
+      return { request: row, events: rows, photo };
     }
     if (method === "PATCH") {
       const changes = {};
@@ -159,19 +220,32 @@ async function route(db, req, res, path, body) {
         if (body.priority !== undefined) changes.priority = pick(body.priority, PRIORITIES, "priority");
         if (body.assign !== undefined) changes.assignee_id = body.assign ? user.id : null;
       } else {
-        if (body.status !== "closed" || Object.keys(body).length !== 1) throw new Fail(403, "Only staff can change that.");
-        changes.status = "closed";
+        // a resident may close their own report, reopen a finished one, or rate the work done on it
+        const only = Object.keys(body).length === 1;
+        if (only && body.status === "closed") changes.status = "closed";
+        else if (only && body.status === "open" && DONE.includes(row.status)) changes.status = "open";
+        else if (only && body.rating !== undefined && DONE.includes(row.status)) {
+          if (!Number.isInteger(body.rating) || body.rating < 1 || body.rating > 5) throw new Fail(400, "Rate from 1 to 5.");
+          changes.rating = body.rating;
+        } else throw new Fail(403, "Only staff can change that.");
       }
       const keys = Object.keys(changes).filter((k) => changes[k] !== row[k]);
       if (keys.length) {
-        await db.query(`update requests set ${keys.map((k, i) => `${k} = $${i + 2}`).join(", ")}, updated_at = now() where id = $1`, [id, ...keys.map((k) => changes[k])]);
-        for (const k of keys) await log(db, id, user.id, "change", k === "assignee_id" ? (changes[k] ? "Took ownership" : "Released ownership") : `${k[0].toUpperCase() + k.slice(1)} set to ${changes[k]}`);
+        const sets = keys.map((k, i) => `${k} = $${i + 2}`);
+        if (keys.includes("status")) {
+          if (!DONE.includes(changes.status)) sets.push("resolved_at = null", "rating = null");
+          else sets.push("resolved_at = coalesce(resolved_at, now())");
+        }
+        await db.query(`update requests set ${sets.join(", ")}, updated_at = now() where id = $1`, [id, ...keys.map((k) => changes[k])]);
+        for (const k of keys)
+          await log(db, id, user.id, "change", k === "assignee_id" ? (changes[k] ? "Took ownership" : "Released ownership") : k === "rating" ? `Rated the work ${changes[k]} out of 5` : `${k[0].toUpperCase() + k.slice(1)} set to ${changes[k]}`);
       }
       return { ok: true };
     }
     if (method === "POST") {
       await limit(db, `comment:${user.id}`, 60, 3600);
-      await log(db, id, user.id, "comment", text(body, "body", 1, 1000));
+      const internal = isStaff(user) && body.internal === true;
+      await log(db, id, user.id, internal ? "note" : "comment", text(body, "body", 1, 1000), internal);
       await db.query(`update requests set updated_at = now() where id = $1`, [id]);
       return { ok: true };
     }
@@ -188,12 +262,16 @@ async function route(db, req, res, path, body) {
   throw new Fail(404, "Not found.");
 }
 
-async function readBody(req) {
-  if (req.body !== undefined) return typeof req.body === "string" ? JSON.parse(req.body || "{}") : req.body;
+async function readBody(req, max) {
+  if (req.body !== undefined) {
+    const parsed = typeof req.body === "string" ? JSON.parse(req.body || "{}") : req.body;
+    if (JSON.stringify(parsed ?? null).length > max) throw new Fail(413, "Request is too large.");
+    return parsed;
+  }
   let raw = "";
   for await (const chunk of req) {
     raw += chunk;
-    if (raw.length > 20000) throw new Fail(413, "Request is too large.");
+    if (raw.length > max) throw new Fail(413, "Request is too large.");
   }
   return JSON.parse(raw || "{}");
 }
@@ -212,13 +290,14 @@ export async function handle(db, req, res, path) {
       // JSON only, from our own pages: blocks cross-site form posts
       if (!String(req.headers["content-type"] || "").startsWith("application/json")) throw new Fail(415, "Send JSON.");
       const origin = req.headers.origin;
-      if (origin && new URL(origin).host !== (req.headers["x-forwarded-host"] || req.headers.host)) throw new Fail(403, "Cross-site request refused.");
+      if (origin && (!URL.canParse(origin) || new URL(origin).host !== (req.headers["x-forwarded-host"] || req.headers.host))) throw new Fail(403, "Cross-site request refused.");
       try {
-        body = await readBody(req);
+        // only filing a report carries a photo, so only it gets the larger limit
+        body = await readBody(req, path === "requests" ? PHOTO_MAX + 20000 : 20000);
       } catch (e) {
         throw e instanceof Fail ? e : new Fail(400, "Invalid JSON.");
       }
-      if (!body || typeof body !== "object") throw new Fail(400, "Invalid JSON.");
+      if (!body || typeof body !== "object" || Array.isArray(body)) throw new Fail(400, "Invalid JSON.");
     }
     await migrate(db);
     send(200, await route(db, req, res, path, body));

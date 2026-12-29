@@ -67,7 +67,7 @@ export function createStage(el, build, opts = {}) {
     const view = { yaw: opts.yaw ?? 0.6, pitch: opts.pitch ?? 0.55, dist: opts.dist ?? 16, tx: 0, ty: 0, tz: 0 };
     [view.tx, view.ty, view.tz] = opts.target || [0, 0, 0];
     scene.add(new THREE.HemisphereLight(0xffffff, opts.ground ?? 0x3a3a40, opts.ambient ?? 1.4));
-    const sun = new THREE.DirectionalLight(0xfff3e2, opts.sun ?? 2.4);
+    const sun = new THREE.DirectionalLight(opts.sunColor ?? 0xfff3e2, opts.sun ?? 2.4);
     sun.position.set(7, 12, 5);
     if (opts.shadows) {
       sun.castShadow = true;
@@ -214,7 +214,7 @@ export function createStage(el, build, opts = {}) {
         io.disconnect();
         scene.traverse((o) => {
           o.geometry?.dispose();
-          [].concat(o.material || []).forEach((m) => (m.map?.dispose(), m.dispose()));
+          [].concat(o.material || []).forEach((m) => (m.map?.dispose(), m.emissiveMap?.dispose(), m.dispose()));
         });
         renderer.dispose();
         renderer.forceContextLoss();
@@ -244,6 +244,7 @@ export function createStage(el, build, opts = {}) {
       dirty = false;
       place();
       renderer.render(scene, camera);
+      api.afterPlace?.(camera, el.clientWidth, el.clientHeight);
     });
   }
   return ctl;

@@ -75,7 +75,7 @@ export function download(name, content, type = "text/csv") {
   setTimeout(() => URL.revokeObjectURL(a.href), 500);
 }
 export const toCsv = (rows) =>
-  rows.map((r) => r.map((v) => `"${String(v ?? "").replace(/"/g, '""').replace(/^([=+@])/, "'$1")}"`).join(",")).join("\n");
+  rows.map((r) => r.map((v) => `"${String(v ?? "").replace(/"/g, '""').replace(typeof v === "number" ? /^$/ : /^([=+\-@\t\r])/, "'$1")}"`).join(",")).join("\n");
 
 export async function loadJson(url) {
   const r = await fetch(url);
@@ -244,7 +244,7 @@ export function dataTable({ cols, rows, pageSize = 20, onRow, csvName, searchLab
 }
 
 // ---------- application shell
-export function createApp({ name, mark, home = "index.html", nav, routes, search, notes = [], settings, prefix }) {
+export function createApp({ name, mark, home = "index.html", nav, routes, search, notes = [], settings, prefix, parents = {} }) {
   const prefs = store.get(prefix + ".prefs", {});
   const applyPrefs = () => {
     document.documentElement.dataset.theme = prefs.theme || "default";
@@ -254,11 +254,21 @@ export function createApp({ name, mark, home = "index.html", nav, routes, search
   applyPrefs();
   const main = h("main", { id: "main", tabindex: -1 });
   new MutationObserver(() => reveal(main)).observe(main, { childList: true, subtree: true }); // cards added after a fetch
-  const links = new Map();
-  const side = h("aside", { class: "side", id: "side" },
-    h("a", { class: "brand", href: home }, mark(), h("span", null, name)),
+  // nav entries are grouped into areas: the top deck picks an area, the lower deck lists its pages
+  const groups = [];
+  for (const n of nav) n.group ? groups.push({ label: n.group, pages: [] }) : groups.at(-1).pages.push(n);
+  const links = new Map(), areas = new Map(), lanes = h("nav", { class: "lanes", "aria-label": "Pages" });
+  const brand = () => h("a", { class: "brand", href: home }, mark(), h("span", null, name));
+  const side = h("aside", { class: "side", id: "side" }, brand(),
     h("nav", { "aria-label": "Workspace" }, nav.map((n) => n.group ? h("p", { class: "group" }, n.group) :
       (links.set(n.path, h("a", { href: "#/" + n.path }, icon(n.icon), h("span", null, n.label))), links.get(n.path)))));
+  const deck = h("nav", { class: "areas", "aria-label": "Areas" }, groups.map((g) => (areas.set(g, h("a", { href: "#/" + g.pages[0].path }, g.label)), areas.get(g))));
+  const mark_ = (path) => {
+    const group = groups.find((g) => g.pages.some((p) => p.path === (parents[path] || path))) || groups.at(-1);
+    links.forEach((a, key) => a.toggleAttribute("aria-current", key === (parents[path] || path)));
+    areas.forEach((a, g) => a.toggleAttribute("aria-current", g === group));
+    lanes.replaceChildren(...group.pages.map((p) => h("a", { href: "#/" + p.path, "aria-current": p.path === (parents[path] || path) ? "page" : null }, icon(p.icon), p.label)));
+  };
   const scrim = h("div", { class: "scrim", onclick: () => toggle(false) });
   const toggle = (open) => {
     document.body.classList.toggle("nav-open", open);
@@ -320,17 +330,18 @@ export function createApp({ name, mark, home = "index.html", nav, routes, search
   };
   paintBadge();
 
-  const top = h("header", { class: "top" }, burger,
-    h("button", { type: "button", class: "searchbtn", onclick: openPalette }, icon("search"), h("span", null, "Search"), h("kbd", null, "Ctrl K")),
+  const top = h("div", { class: "deck" }, burger,
+    brand(), deck, h("div", { class: "tools" },
+    h("button", { type: "button", class: "searchbtn", "aria-label": "Search", onclick: openPalette }, icon("search"), h("span", null, "Search"), h("kbd", null, "Ctrl K")),
     h("button", { type: "button", class: "iconbtn", "aria-label": "Notifications", onclick: () => (drawer.showModal(), store.set(prefix + ".seen", notes.length), paintBadge()) }, icon("bell"), badge),
-    h("a", { class: "iconbtn", href: "#/settings", "aria-label": "Settings" }, icon("gear")));
-  document.body.append(h("a", { class: "skip", href: "#main", onclick: (e) => (e.preventDefault(), main.focus()) }, "Skip to content"), side, scrim, h("div", { class: "frame" }, top, main), palette, drawer);
+    h("a", { class: "iconbtn", href: "#/settings", "aria-label": "Settings" }, icon("gear"))));
+  document.body.append(h("a", { class: "skip", href: "#main", onclick: (e) => (e.preventDefault(), main.focus()) }, "Skip to content"), side, scrim, h("header", { class: "gantry" }, top, lanes), h("div", { class: "frame" }, main), palette, drawer);
 
   function settingsView(root) {
     const set = (k, v) => ((prefs[k] = v), store.set(prefix + ".prefs", prefs), applyPrefs());
     root.append(pageHead("Settings", "Preferences are saved on this device."),
       card("Appearance",
-        h("div", { class: "setting" }, h("div", null, h("h3", null, "Theme"), h("p", null, "Colour scheme of the workspace.")), segmented([["default", "Default"], ["alt", "Alternate"]], prefs.theme || "default", (v) => set("theme", v), "Theme")),
+        h("div", { class: "setting" }, h("div", null, h("h3", null, "Theme"), h("p", null, "Night for the control room, daylight for bright offices.")), segmented([["default", "Night"], ["alt", "Daylight"]], prefs.theme || "default", (v) => set("theme", v), "Theme")),
         h("div", { class: "setting" }, h("div", null, h("h3", null, "Motion"), h("p", null, "Transitions, counters and camera movement.")), segmented([["on", "On"], ["off", "Reduced"]], prefs.motion || "on", (v) => set("motion", v), "Motion")),
         h("div", { class: "setting" }, h("div", null, h("h3", null, "Density"), h("p", null, "Spacing of tables and lists.")), segmented([["comfortable", "Comfortable"], ["compact", "Compact"]], prefs.density || "comfortable", (v) => set("density", v), "Density"))),
       card("Your data",
@@ -347,7 +358,13 @@ export function createApp({ name, mark, home = "index.html", nav, routes, search
 
   let cleanup = null, first = true;
   async function render() {
-    const [path = "", ...params] = location.hash.replace(/^#\/?/, "").split("/").map(decodeURIComponent);
+    const [path = "", ...params] = location.hash.replace(/^#\/?/, "").split("?")[0].split("/").map((part) => {
+      try {
+        return decodeURIComponent(part);
+      } catch {
+        return part;
+      }
+    });
     const view = path === "settings" ? settingsView : routes[path || nav.find((n) => n.path !== undefined).path];
     toggle(false);
     const draw = async () => {
@@ -355,7 +372,7 @@ export function createApp({ name, mark, home = "index.html", nav, routes, search
       cleanup = null;
       const root = h("div", { class: "page" });
       main.replaceChildren(root);
-      links.forEach((a, key) => a.toggleAttribute("aria-current", key === (path || nav.find((n) => n.path !== undefined).path)));
+      mark_(path || nav.find((n) => n.path !== undefined).path);
       try {
         if (!view) root.append(empty("Page not found", "That address does not match any page.", h("a", { class: "btn primary", href: "#/" }, "Go to overview")));
         else cleanup = await view(root, params);

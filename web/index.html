@@ -3,28 +3,37 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>CityDesk Punjab · city data and service requests</title>
-<meta name="description" content="District data for Punjab on roads, vehicles and health, with a service request desk for residents and city staff.">
-<link href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@600;700&family=Public+Sans:wght@400;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="kit.css"><link rel="stylesheet" href="theme.css">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='4' fill='%231747a6'/%3E%3Cpath d='M6 26V15h5v11M13 26V7h5v19M21 26V12h5v14' fill='white'/%3E%3C/svg%3E">
-<style>.hero{background:var(--stage);color:var(--stage-ink)}.hero-copy p{color:#b4bab5}.hero .btn{background:transparent;color:var(--stage-ink);border-color:#596064}.hero .btn.primary{background:#f2a31b;border-color:#f2a31b;color:#1b1303}
-.land-nav:not(.solid) a:not(.btn),.land-nav:not(.solid) .brand{color:var(--stage-ink)}</style>
+<title>CityDesk Punjab · report a street problem and follow it</title>
+<meta name="description" content="Report road, water, lighting and sanitation problems in Punjab and follow them to completion, next to district data on vehicles, road accidents and health services.">
+<meta name="theme-color" content="#111519">
+<link href="https://fonts.googleapis.com/css2?family=Overpass+Mono:wght@400;700&family=Overpass:wght@400;600;700;800;900&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="kit.css">
+<link rel="icon" href="favicon.svg">
 </head>
 <body>
 <header class="land-nav">
-  <a class="brand" href="index.html"><svg viewBox='0 0 32 32'><rect width='32' height='32' rx='4' fill='#1747a6'/><path d='M6 26V15h5v11M13.5 26V7h5v19M21 26V12h5v14' fill='#fff'/></svg>CityDesk Punjab</a>
-  <div class="links"><a href="#story">The districts</a><a href="#tools">What it does</a><a class="btn primary" href="app.html">Open the workspace</a></div>
+  <a class="brand" href="index.html"><img src="favicon.svg" alt="">CityDesk Punjab</a>
+  <div class="links"><a href="#how">How it works</a><a href="#story">The districts</a><a href="#tools">What it does</a><a class="btn primary" href="app.html">Open the desk</a></div>
 </header>
 <main>
 <section class="hero">
-  <div class="stage" id="hero"></div>
   <div class="hero-copy">
-    <h1><span><i style="--i:0">Know the city.</i></span><span><i style="--i:1">Fix the street.</i></span></h1>
-    <p>Road, vehicle and health records for every district of Punjab, next to a desk where residents report problems and staff close them.</p>
-    <div class="row"><a class="btn primary" href="app.html#/report">Report a problem</a><a class="btn" href="app.html#/map">Explore the map</a></div>
+    <h1><span><i style="--i:0">Spot it.</i></span><span><i style="--i:1">Report it.</i></span><span><i style="--i:2">See it fixed.</i></span></h1>
+    <p>A service request desk for streets in Punjab. Residents report what is broken, city staff take it on, and every step stays on the record.</p>
+    <div class="row"><a class="btn primary" href="app.html#/report">Report a problem</a><a class="btn" href="app.html#/nearby">See what neighbours reported</a></div>
+    <div class="pick"><h2>What is wrong on your street?</h2><div class="chips" id="chips"></div></div>
   </div>
+  <div class="stage" id="hero"></div>
 </section>
+<section class="band" id="how"><div class="inner">
+  <h2>From pothole to closed ticket</h2>
+  <ol class="route">
+    <li><b>1</b><h3>Report</h3><p>Choose what is broken, the district and a landmark. Add a photo if you have one.</p></li>
+    <li><b>2</b><h3>Taken on</h3><p>A member of staff takes ownership and sets the priority. The target is 2 days for high, 7 for normal and 14 for low.</p></li>
+    <li><b>3</b><h3>Worked</h3><p>You see each change and can reply. Staff can keep their own working notes.</p></li>
+    <li><b>4</b><h3>Your word</h3><p>Rate the work, or reopen the report if the problem is still there.</p></li>
+  </ol>
+</div></section>
 <section class="band" id="story"><div class="inner story">
   <div id="steps"></div>
   <div class="sticky"><div class="stage" id="tour"></div></div>
@@ -33,14 +42,15 @@
 <section class="band" id="tools"><div class="inner">
   <h2>One place for the data and the work</h2>
   <div class="feature-rows">
-    <a href="app.html#/report" data-reveal><h3>Report and follow</h3><p>File a road, water or lighting problem, watch its status and talk to the person handling it.</p><b>&rarr;</b></a>
-    <a href="app.html#/desk" data-reveal><h3>Staff desk</h3><p>A board of open work, ownership, priorities and a full history for every request.</p><b>&rarr;</b></a>
+    <a href="app.html#/report" data-reveal><h3>Report and follow</h3><p>Photo, landmark and priority, then a clear history of what happened.</p><b>&rarr;</b></a>
+    <a href="app.html#/nearby" data-reveal><h3>Back a neighbour</h3><p>If someone already reported it and chose to share it, add your support instead of filing it twice.</p><b>&rarr;</b></a>
+    <a href="app.html#/desk" data-reveal><h3>Staff desk</h3><p>A board of open work, what is past its target, filters, work orders and export.</p><b>&rarr;</b></a>
     <a href="app.html#/districts" data-reveal><h3>District profiles</h3><p>Vehicle mix, accident figures and rankings, side by side.</p><b>&rarr;</b></a>
     <a href="app.html#/weather" data-reveal><h3>Weather and air</h3><p>Current conditions and fine particle levels for any district.</p><b>&rarr;</b></a>
   </div>
 </div></section>
 </main>
-<footer class="foot"><span>District positions are approximate headquarters. Current weather by Open-Meteo.com.</span><a href="https://github.com/ShahzebFaisal5649/smart-city-management-system">Source on GitHub</a></footer>
+<footer class="foot"><span>The street above is an illustration. District positions are approximate headquarters. Current weather by Open-Meteo.com.</span><a href="https://github.com/ShahzebFaisal5649/smart-city-management-system">Source on GitHub</a></footer>
 <script type="module" src="home.js"></script>
 </body>
 </html>

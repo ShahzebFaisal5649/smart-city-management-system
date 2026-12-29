@@ -78,6 +78,68 @@ test("cross-site, content type and rate limits", async () => {
 });
 
 test("tables live in the city schema", async () => {
-  const { rows } = await raw.query("select table_schema, count(*)::int as n from information_schema.tables where table_name in ('users','sessions','requests','events','rate_limits') group by 1", []);
-  assert.deepEqual(rows, [{ table_schema: "city", n: 5 }]);
+  const { rows } = await raw.query("select table_schema, count(*)::int as n from information_schema.tables where table_name in ('users','sessions','requests','events','rate_limits','photos','supports') group by 1", []);
+  assert.deepEqual(rows, [{ table_schema: "city", n: 7 }]);
+});
+
+const report = { type: "Water supply", district: "Multan", title: "No water since morning", description: "The whole lane has had no water since 6 am.", landmark: "Near the girls school" };
+const tinyJpeg = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQ==";
+const citizen = client("20"), neighbour = client("21"), worker = client("22");
+
+test("district, photo and origin are validated", async () => {
+  for (const [c, email, code] of [[citizen, "c@example.com"], [neighbour, "n@example.com"], [worker, "w@example.com", process.env.STAFF_CODE]])
+    assert.equal((await c("POST", "register", { name: email[0] + " person", email, password, code })).status, 200);
+  assert.equal((await citizen("POST", "requests", { ...report, district: "Atlantis" })).status, 400);
+  assert.equal((await citizen("POST", "requests", { ...report, photo: "data:image/png;base64,AAAA" })).status, 400);
+  assert.equal((await citizen("POST", "requests", { ...report, photo: "data:image/jpeg;base64,/9j/" + "A".repeat(290000) })).status, 400);
+  assert.equal((await citizen("POST", "logout", {}, { origin: "null" })).status, 403);
+  assert.equal((await citizen("POST", "login", { email: "c@example.com", password: "x".repeat(30000) })).status, 413);
+});
+
+test("sharing, supporting and private staff notes", async () => {
+  const hidden = (await citizen("POST", "requests", { ...report, title: "Private report here" })).id;
+  const { id } = await citizen("POST", "requests", { ...report, shared: true, photo: tinyJpeg });
+  const list = (await neighbour("GET", "community")).requests;
+  assert.ok(list.some((r) => r.id === id) && !list.some((r) => r.id === hidden));
+  const shown = list.find((r) => r.id === id);
+  for (const key of ["author", "author_id", "description", "rating"]) assert.equal(shown[key], undefined);
+  assert.equal((await neighbour("GET", `requests/${id}`)).status, 404);
+  assert.equal((await neighbour("POST", `community/${hidden}`, { support: true })).status, 404);
+  assert.equal((await citizen("POST", `community/${id}`, { support: true })).status, 400);
+  await neighbour("POST", `community/${id}`, { support: true });
+  await neighbour("POST", `community/${id}`, { support: true });
+  assert.equal((await citizen("GET", `requests/${id}`)).request.supporters, 1);
+  await worker("POST", `requests/${id}`, { body: "Pump fuse needs replacing", internal: true });
+  await citizen("POST", `requests/${id}`, { body: "Still dry", internal: true });
+  const seen = await citizen("GET", `requests/${id}`), full = await worker("GET", `requests/${id}`);
+  assert.ok(!seen.events.some((e) => e.body.includes("fuse")));
+  assert.ok(full.events.some((e) => e.internal && e.body.includes("fuse")));
+  assert.ok(seen.events.some((e) => e.body === "Still dry" && !e.internal));
+  assert.equal(seen.photo, tinyJpeg);
+});
+
+test("targets, rating, reopening and the public counts", async () => {
+  const { id } = await citizen("POST", "requests", { ...report, priority: "high" });
+  let r = (await citizen("GET", `requests/${id}`)).request;
+  assert.equal((new Date(r.due_at) - new Date(r.created_at)) / 3600000, 48);
+  assert.equal((await citizen("PATCH", `requests/${id}`, { rating: 4 })).status, 403);
+  await worker("PATCH", `requests/${id}`, { status: "resolved" });
+  assert.equal((await citizen("PATCH", `requests/${id}`, { rating: 9 })).status, 400);
+  assert.equal((await citizen("PATCH", `requests/${id}`, { rating: 4 })).status, 200);
+  assert.equal((await neighbour("PATCH", `requests/${id}`, { status: "open" })).status, 404);
+  assert.equal((await citizen("PATCH", `requests/${id}`, { status: "open" })).status, 200);
+  r = (await citizen("GET", `requests/${id}`)).request;
+  assert.deepEqual([r.status, r.rating, r.resolved_at], ["open", null, null]);
+  const counts = (await client("23")("GET", "city")).districts;
+  assert.ok(counts.find((d) => d.district === "Multan").open >= 2);
+  assert.deepEqual(Object.keys(counts[0]).sort(), ["district", "open"]);
+});
+
+test("changing the password ends other sessions", async () => {
+  const second = client("24");
+  await second("POST", "login", { email: "c@example.com", password });
+  assert.equal((await citizen("POST", "password", { current: "wrong-password", next: "another-long-password" })).status, 403);
+  assert.equal((await citizen("POST", "password", { current: password, next: "another-long-password" })).status, 200);
+  assert.equal((await second("GET", "requests")).status, 401);
+  assert.equal((await citizen("GET", "requests")).status, 200);
 });

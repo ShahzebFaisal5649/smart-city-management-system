@@ -1,8 +1,37 @@
-# Smart city management system (Punjab, Pakistan)
+# CityDesk Punjab (smart city management system)
 
-District data for Punjab on vehicles, road accidents and health services, with a service request desk where residents report problems and city staff work them. It grew out of a Python data collection and validation pipeline for Lahore.
+A service request desk for streets in Punjab, Pakistan, next to district data on vehicles, road accidents and health services. Residents report what is broken, city staff work it, and each step stays on the record. It grew out of a Python data collection and validation pipeline for Lahore.
 
-## Web app (`web/`, `api/`, `server/`)
+Live: https://citydesk-punjab.vercel.app
+
+![Home](docs/screenshots/home.jpg)
+
+Full documentation: [docs/CityDesk-Documentation.pdf](docs/CityDesk-Documentation.pdf)
+
+## Features
+
+Residents
+- Report a problem by clicking it in a 3D street or choosing a type; add a district, landmark, priority and an optional photo.
+- See the report's progress and history, comment, rate the work from 1 to 5, reopen it or close it.
+- See open reports that others chose to share, and back one instead of filing it again.
+
+Staff
+- Board and table of all requests, filtered by district, type, past target, mine or no owner.
+- Counts, average days to resolve and average resident rating, computed from the filtered requests.
+- Take ownership, set status and priority, write staff-only notes, print a work order, export CSV.
+
+Administrators
+- Change the role of any other account.
+
+Data
+- 3D district map (vehicles, accidents, deaths, death rate, open reports), district profiles and comparison, road safety, health service totals, current weather and air quality, and a clearly labelled modelled demand series.
+
+Response targets (2 days high, 7 normal, 14 low) are set by this app, not by any department.
+
+![Staff desk](docs/screenshots/desk.jpg)
+![Report form](docs/screenshots/report.jpg)
+
+## Run locally
 
 ```
 npm install
@@ -10,17 +39,42 @@ npm test        # API checks on an in-memory Postgres
 npm run dev     # http://localhost:4750
 ```
 
-`npm run dev` uses an embedded Postgres (PGlite) that is emptied on restart; set `PGLITE_DIR` to keep it, or `DATABASE_URL` to use a real server.
+`npm run dev` uses an embedded Postgres (PGlite) that is emptied on restart; set `PGLITE_DIR` to keep it, or `DATABASE_URL` to use a real server. `PORT` changes the port.
+
+## Configuration
 
 | Variable | Purpose |
 |---|---|
 | `DATABASE_URL` | Postgres connection string. Without it the data pages work and the request desk reports that it is not connected. |
 | `STAFF_CODE` | Code that makes a new account a staff account. |
-| `ADMIN_CODE` | Code that makes a new account an administrator, who can change roles. |
+| `ADMIN_CODE` | Code that makes a new account an administrator. |
 
-Tables are created on first use. Passwords are salted scrypt hashes, sessions are server side in HttpOnly cookies, and sign-in, sign-up, reporting and commenting are rate limited.
+## Deployment
 
-Features: report a problem, follow its history, staff board with ownership, status and priority, district profiles and comparison, 3D province map, road safety comparison, health service totals, current weather and air quality (Open-Meteo, no key), and the modelled demand series.
+Vercel: static files from `web/`, one function in `api/index.js` (`vercel.json`). Set the three variables in the project, then `vercel deploy --prod`. Tables are created and extended on first use, in the `city` schema.
+
+## Layout
+
+| Path | Contents |
+|---|---|
+| `web/` | Pages, styles and 3D scenes (plain ES modules, three.js from a CDN, no build step) |
+| `server/` | API, schema, local server |
+| `api/` | Vercel function |
+| `tests/` | API tests |
+| `src/`, `data/`, `*.py` | Data pipeline |
+
+## Security
+
+Passwords are salted scrypt hashes. Sessions are server side in HttpOnly cookies. Writes accept same-origin JSON only. Sign-up, sign-in, password change, reporting, commenting and backing are rate limited. Residents can open only their own requests. Photos are visible to the reporter and staff. The public map receives only the number of open reports per district.
+
+## Limits
+
+- No email verification, password reset or notifications by email or SMS.
+- Reports are not sent to any government body; they are handled by whoever holds the staff codes.
+- The request list returns the newest 500, the shared list the newest 200.
+- Photos are stored in the database, at most about 200 KB each.
+- District positions on the map are approximate headquarters; there are no district boundaries.
+- The 3D street is an illustration, not a place.
 
 ## Data pipeline (Python)
 
@@ -33,23 +87,12 @@ python build_web_data.py      # rebuilds web/data.json
 
 `OPENWEATHER_API_KEY` is optional (see `.env.example`).
 
-## What the data is
-
 | Data | Coverage |
 |---|---|
-| Vehicles registered by type and district | up to 2021; Lahore 6,663,603 |
-| Accidents and casualties by district | 2011 and 2019 only |
+| Vehicles registered by type and district | up to 2021 |
+| Accidents and casualties by district | 2011 and 2019 only; no figures for Chiniot |
 | Hospitals, dispensaries, beds (national) | by year; the 2014 bed count is malformed at source |
 | Energy load and service calls | generated by `src/synthetic_generators.py`, not measured |
-
-District positions on the map are approximate headquarters.
-
-## Corrections
-
-- Lahore's vehicles were counted twice (13.5 million reported, 6.7 million actual).
-- The accident loader failed on a column name.
-- A weather API key was hard-coded.
-- The success summary printed fixed figures and claims.
 
 ## Author
 

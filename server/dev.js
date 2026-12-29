@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import { handle } from "./app.js";
 
 const root = fileURLToPath(new URL("../web/", import.meta.url));
-const types = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".json": "application/json", ".png": "image/png" };
+const types = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".json": "application/json", ".png": "image/png", ".svg": "image/svg+xml" };
 let db;
 if (process.env.DATABASE_URL) {
   const pg = (await import("pg")).default;

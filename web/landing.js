@@ -1,11 +1,7 @@
-// Behaviour shared by the landing pages: solid nav on scroll, reveal, sticky 3D story steps.
+// Behaviour shared by the landing pages: reveal, sticky 3D story steps.
 import { reveal } from "./kit.js";
 
 export function landing({ onStep } = {}) {
-  const nav = document.querySelector(".land-nav");
-  const solid = () => nav?.classList.toggle("solid", scrollY > 30);
-  addEventListener("scroll", solid, { passive: true });
-  solid();
   reveal(document);
   const steps = [...document.querySelectorAll(".step")];
   if (!steps.length) return;
