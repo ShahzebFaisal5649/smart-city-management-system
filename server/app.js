@@ -31,6 +31,12 @@ async function checkPassword(password, stored) {
   return timingSafeEqual(await scrypt(password, Buffer.from(salt, "hex"), 64), Buffer.from(hash, "hex"));
 }
 const sameText = (a, b) => timingSafeEqual(Buffer.from(sha(a)), Buffer.from(sha(b)));
+// Codes people type: no characters that look alike, spaces and case ignored.
+const ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+const newCode = () => [...randomBytes(16)].map((b) => ALPHABET[b % 32]).join("").match(/.{4}/g).join("-");
+const codeHash = (v) => sha(String(v).replace(/[^a-z0-9]/gi, "").toUpperCase());
+const INVITE_DAYS = 7;
+const PAGE = 20;
 
 function text(body, key, min, max) {
   const v = typeof body[key] === "string" ? body[key].trim() : "";
@@ -115,14 +121,25 @@ async function route(db, req, res, path, body) {
     await limit(db, `register:${ip}`, 10, 3600);
     const name = text(body, "name", 2, 60), email = text(body, "email", 5, 120).toLowerCase(), password = text(body, "password", 10, 200);
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Fail(400, "Enter a valid email address.");
-    let role = "resident";
+    const stored = await hashPassword(password);
+    if ((await db.query(`select 1 from users where email = $1`, [email])).rows[0]) throw new Fail(409, "An account with that email already exists.");
+    let role = "resident", invite = null;
     if (body.code) {
-      if (process.env.ADMIN_CODE && sameText(String(body.code), process.env.ADMIN_CODE)) role = "admin";
-      else if (process.env.STAFF_CODE && sameText(String(body.code), process.env.STAFF_CODE)) role = "staff";
-      else throw new Fail(403, "That staff code is not valid.");
+      // ADMIN_CODE only sets up the first administrator. Everyone after that needs a single-use invite.
+      const first = process.env.ADMIN_CODE && sameText(String(body.code), process.env.ADMIN_CODE) && !(await db.query(`select 1 from users where role = 'admin' limit 1`)).rows[0];
+      if (first) role = "admin";
+      else {
+        invite = codeHash(body.code);
+        const claimed = await db.query(`update invites set used_at = now() where code_hash = $1 and used_at is null and expires_at > now() returning role`, [invite]);
+        if (!claimed.rows[0]) throw new Fail(403, "That invite code is not valid, has expired or was already used.");
+        role = claimed.rows[0].role;
+      }
     }
-    const { rows } = await db.query(`insert into users (email, name, password, role) values ($1, $2, $3, $4) on conflict (email) do nothing returning id, email, name, role`, [email, name, await hashPassword(password), role]);
-    if (!rows[0]) throw new Fail(409, "An account with that email already exists.");
+    const { rows } = await db.query(`insert into users (email, name, password, role) values ($1, $2, $3, $4) on conflict (email) do nothing returning id, email, name, role`, [email, name, stored, role]);
+    if (!rows[0]) {
+      if (invite) await db.query(`update invites set used_at = null where code_hash = $1`, [invite]);
+      throw new Fail(409, "An account with that email already exists.");
+    }
     await startSession(db, req, res, rows[0]);
     return { user: rows[0] };
   }
@@ -145,6 +162,18 @@ async function route(db, req, res, path, body) {
     return { ok: true };
   }
 
+  if (path === "recover" && method === "POST") {
+    const email = text(body, "email", 3, 120).toLowerCase(), code = text(body, "code", 8, 64), next = text(body, "next", 10, 200);
+    await limit(db, `recover:${ip}`, 10, 3600);
+    await limit(db, `recover-account:${email}`, 10, 3600);
+    // one statement, so a code works once
+    const { rows } = await db.query(`update users set password = $3, recovery_hash = null where email = $1 and recovery_hash = $2 returning id, email, name, role`, [email, codeHash(code), await hashPassword(next)]);
+    if (!rows[0]) throw new Fail(401, "That email and recovery code do not match.");
+    await db.query(`delete from sessions where user_id = $1`, [rows[0].id]);
+    await startSession(db, req, res, rows[0]);
+    return { user: rows[0] };
+  }
+
   // open report counts per district for the public map: numbers only, no names or text
   if (path === "city" && method === "GET") {
     const { rows } = await db.query(`select district, count(*)::int as open from requests where status in ('open', 'in progress') group by district`);
@@ -162,6 +191,20 @@ async function route(db, req, res, path, body) {
     await db.query(`update users set password = $2 where id = $1`, [user.id, await hashPassword(next)]);
     await db.query(`delete from sessions where user_id = $1 and token_hash <> $2`, [user.id, sha(tokenOf(req))]);
     return { ok: true };
+  }
+  if (path === "recovery-code" && method === "POST") {
+    await limit(db, `recovery-code:${user.id}`, 6, 900);
+    const { rows } = await db.query(`select password from users where id = $1`, [user.id]);
+    if (!(await checkPassword(text(body, "current", 1, 200), rows[0].password))) throw new Fail(403, "Your current password is not correct.");
+    const code = newCode();
+    await db.query(`update users set recovery_hash = $2 where id = $1`, [user.id, codeHash(code)]);
+    return { code };
+  }
+  if (path === "invites" && method === "POST" && user.role === "admin") {
+    await limit(db, `invite:${user.id}`, 30, 3600);
+    const role = pick(body.role, ["staff", "admin"], "role"), code = newCode();
+    await db.query(`insert into invites (code_hash, role, created_by, expires_at) values ($1, $2, $3, now() + make_interval(days => ${INVITE_DAYS}))`, [codeHash(code), role, user.id]);
+    return { code, role, days: INVITE_DAYS };
   }
   if (path === "community" && method === "GET") {
     // only what the reporter agreed to share: no author, description or photo
@@ -250,8 +293,14 @@ async function route(db, req, res, path, body) {
       return { ok: true };
     }
   }
-  if (path === "users" && user.role === "admin") {
-    if (method === "GET") return { users: (await db.query(`select id, email, name, role, created_at from users order by id limit 500`)).rows };
+  const people = /^users(?:\/(\d{1,5}))?$/.exec(path);
+  if (people && user.role === "admin") {
+    if (method === "GET") {
+      const total = (await db.query(`select count(*)::int as n from users`)).rows[0].n;
+      const pages = Math.max(1, Math.ceil(total / PAGE)), page = Math.min(pages, Math.max(1, Number(people[1]) || 1));
+      const { rows } = await db.query(`select id, email, name, role, created_at from users order by id limit ${PAGE} offset $1`, [(page - 1) * PAGE]);
+      return { users: rows, total, page, pages };
+    }
     if (method === "PATCH") {
       if (body.id === user.id) throw new Fail(400, "You cannot change your own role.");
       const { rows } = await db.query(`update users set role = $2 where id = $1 returning id`, [Number(body.id) || 0, pick(body.role, ROLES, "role")]);

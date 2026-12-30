@@ -51,18 +51,30 @@ function form(fields, label, action) {
 function authPanel(after) {
   let mode = "login";
   const box = h("div", null);
+  const link = (label, to) => h("p", { style: "margin-top:10px" }, h("button", { type: "button", onclick: () => ((mode = to), draw()) }, label));
+  const recover = () => {
+    const email = h("input", { type: "email", autocomplete: "email", maxlength: 120 }), code = h("input", { type: "text", maxlength: 64, autocomplete: "off" }), next = h("input", { type: "password", autocomplete: "new-password", maxlength: 200 });
+    box.replaceChildren(
+      h("p", { class: "muted", style: "margin-bottom:10px" }, "Use the recovery code you saved from your Account page. It works once. Without one the password cannot be reset."),
+      form([field("Email", email), field("Recovery code", code), field("New password (10 characters or more)", next)], "Set new password", async () => {
+        me = (await api("recover", "POST", { email: email.value, code: code.value, next: next.value })).user;
+        toast("Password changed. That code is now used up.");
+        after();
+      }), link("Back to sign in", "login"));
+  };
   const draw = () => {
+    if (mode === "recover") return recover();
     const name = h("input", { type: "text", autocomplete: "name", maxlength: 60 }), email = h("input", { type: "email", autocomplete: "email", maxlength: 120 });
     const password = h("input", { type: "password", autocomplete: mode === "login" ? "current-password" : "new-password", maxlength: 200 }), code = h("input", { type: "text", maxlength: 200 });
     box.replaceChildren(
       segmented([["login", "Sign in"], ["register", "Create account"]], mode, (v) => ((mode = v), draw()), "Account"),
-      form([mode === "register" && field("Full name", name), field("Email", email), field(mode === "register" ? "Password (10 characters or more)" : "Password", password), mode === "register" && field("Staff code (city staff only)", code)].filter(Boolean), mode === "login" ? "Sign in" : "Create account", async () => {
+      form([mode === "register" && field("Full name", name), field("Email", email), field(mode === "register" ? "Password (10 characters or more)" : "Password", password), mode === "register" && field("Invite code (city staff only)", code)].filter(Boolean), mode === "login" ? "Sign in" : "Create account", async () => {
         const body = { email: email.value, password: password.value };
         if (mode === "register") Object.assign(body, { name: name.value, code: code.value.trim() || undefined });
         me = (await api(mode, "POST", body)).user;
         toast(`Signed in as ${me.name}`);
         after();
-      }));
+      }), ...(mode === "login" ? [link("Forgot password?", "recover")] : []));
   };
   draw();
   return card("Sign in to the request desk", box);
@@ -417,14 +429,43 @@ function account(root) {
     current.value = next.value = "";
     toast("Password changed. Other devices are signed out.");
   }))));
+  const proof = h("input", { type: "password", autocomplete: "current-password", maxlength: 200 }), shown = h("div", { "aria-live": "polite" });
+  root.append(h("div", { style: "max-width:440px" }, card("Recovery code",
+    h("p", { class: "muted", style: "margin-bottom:10px" }, "This site sends no email. A recovery code is the only way back in if you forget your password. Making a new one cancels the old one."),
+    form([field("Current password", proof)], "Make a recovery code", async () => {
+      const { code } = await api("recovery-code", "POST", { current: proof.value });
+      proof.value = "";
+      shown.replaceChildren(h("p", { class: "notice" }, "Save this now, it is shown once: ", h("strong", null, code)));
+    }), shown)));
   if (me.role !== "admin") return;
+  const kind = h("select", { "aria-label": "Invite role" }, options(["staff", "admin"])), invite = h("div", { "aria-live": "polite" });
+  root.append(h("div", { style: "max-width:440px" }, card("Invite staff",
+    h("p", { class: "muted", style: "margin-bottom:10px" }, "Each code creates one account and expires after 7 days."),
+    form([field("Role", kind)], "Make an invite code", async () => {
+      const made = await api("invites", "POST", { role: kind.value });
+      invite.replaceChildren(h("p", { class: "notice" }, `One ${made.role} account, valid ${made.days} days: `, h("strong", null, made.code)));
+    }), invite)));
   const out = h("div", null, loading());
   root.append(card("People", out));
-  api("users").then(({ users }) => out.replaceChildren(table(["Name", "Email", "Role"], users.map((u) => {
-    const role = h("select", { "aria-label": "Role of " + u.name, disabled: u.id === me.id, onchange: () => api("users", "PATCH", { id: u.id, role: role.value }).then(() => toast("Role updated"), (e) => toast(e.message)) }, options(["resident", "staff", "admin"]));
-    role.value = u.role;
-    return [u.name, u.email, role];
-  })))).catch((e) => failed(out, e));
+  const masked = (email) => email.replace(/^(.).*(@.).*(\.[^.]+)$/, "$1***$2***$3");
+  const load = (page) => api("users/" + page).then(({ users, total, pages, page: at }) => out.replaceChildren(
+    table(["Name", "Email", "Role"], users.map((u) => {
+      const role = h("select", { "aria-label": "Role of " + u.name, disabled: u.id === me.id, onchange: () => api("users", "PATCH", { id: u.id, role: role.value }).then(() => toast("Role updated"), (e) => toast(e.message)) }, options(["resident", "staff", "admin"]));
+      role.value = u.role;
+      const address = h("span", null, masked(u.email));
+      const reveal = h("button", { type: "button", "aria-pressed": "false", "aria-label": "Show the email of " + u.name, onclick: () => {
+        const show = reveal.getAttribute("aria-pressed") !== "true";
+        reveal.setAttribute("aria-pressed", String(show));
+        address.textContent = show ? u.email : masked(u.email);
+        reveal.textContent = show ? "Hide" : "Show";
+      } }, "Show");
+      return [u.name, h("span", { class: "row" }, address, reveal), role];
+    })),
+    h("div", { class: "row", style: "margin-top:12px" },
+      h("button", { type: "button", disabled: at <= 1, onclick: () => load(at - 1) }, "Previous"),
+      h("span", { class: "muted" }, `Page ${at} of ${pages}, ${total} accounts`),
+      h("button", { type: "button", disabled: at >= pages, onclick: () => load(at + 1) }, "Next")))).catch((e) => failed(out, e));
+  load(1);
 }
 
 function method(root) {

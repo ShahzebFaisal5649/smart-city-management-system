@@ -7,7 +7,6 @@ import { inCitySchema } from "../server/qualify.js";
 
 const raw = new PGlite();
 const db = inCitySchema(raw);
-process.env.STAFF_CODE = "staff-code-for-tests";
 process.env.ADMIN_CODE = "admin-code-for-tests";
 
 function client(ip) {
@@ -33,8 +32,14 @@ test("accounts and sessions", async () => {
   assert.equal((await other("POST", "register", { name: "Copy", email: "r@example.com", password })).status, 409);
   assert.equal((await other("POST", "register", { name: "Resident Two", email: "o@example.com", password })).status, 200);
   assert.equal((await staff("POST", "register", { name: "Staff", email: "s@example.com", password, code: "wrong" })).status, 403);
-  assert.equal((await staff("POST", "register", { name: "Staff", email: "s@example.com", password, code: process.env.STAFF_CODE })).user.role, "staff");
   assert.equal((await admin("POST", "register", { name: "Admin", email: "a@example.com", password, code: process.env.ADMIN_CODE })).user.role, "admin");
+  assert.equal((await client("5")("POST", "register", { name: "Second", email: "x@example.com", password, code: process.env.ADMIN_CODE })).status, 403, "the setup code works only until there is an administrator");
+  assert.equal((await staff("POST", "register", { name: "Staff", email: "s@example.com", password, code: "staff-code-for-tests" })).status, 403, "no shared staff code");
+  const invite = await admin("POST", "invites", { role: "staff" });
+  assert.equal((await client("6")("POST", "register", { name: "Copy", email: "a@example.com", password, code: invite.code })).status, 409);
+  assert.equal((await staff("POST", "register", { name: "Staff", email: "s@example.com", password, code: invite.code.toLowerCase() })).user.role, "staff");
+  assert.equal((await client("7")("POST", "register", { name: "Again", email: "y@example.com", password, code: invite.code })).status, 403, "single use");
+  assert.equal((await staff("POST", "invites", { role: "admin" })).status, 404);
   const stored = (await db.query("select password from users limit 1")).rows[0].password;
   assert.ok(!stored.includes(password));
 });
@@ -78,8 +83,8 @@ test("cross-site, content type and rate limits", async () => {
 });
 
 test("tables live in the city schema", async () => {
-  const { rows } = await raw.query("select table_schema, count(*)::int as n from information_schema.tables where table_name in ('users','sessions','requests','events','rate_limits','photos','supports') group by 1", []);
-  assert.deepEqual(rows, [{ table_schema: "city", n: 7 }]);
+  const { rows } = await raw.query("select table_schema, count(*)::int as n from information_schema.tables where table_name in ('users','sessions','requests','events','rate_limits','photos','supports','invites') group by 1", []);
+  assert.deepEqual(rows, [{ table_schema: "city", n: 8 }]);
 });
 
 const report = { type: "Water supply", district: "Multan", title: "No water since morning", description: "The whole lane has had no water since 6 am.", landmark: "Near the girls school" };
@@ -87,7 +92,7 @@ const tinyJpeg = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQ==";
 const citizen = client("20"), neighbour = client("21"), worker = client("22");
 
 test("district, photo and origin are validated", async () => {
-  for (const [c, email, code] of [[citizen, "c@example.com"], [neighbour, "n@example.com"], [worker, "w@example.com", process.env.STAFF_CODE]])
+  for (const [c, email, code] of [[citizen, "c@example.com"], [neighbour, "n@example.com"], [worker, "w@example.com", (await admin("POST", "invites", { role: "staff" })).code]])
     assert.equal((await c("POST", "register", { name: email[0] + " person", email, password, code })).status, 200);
   assert.equal((await citizen("POST", "requests", { ...report, district: "Atlantis" })).status, 400);
   assert.equal((await citizen("POST", "requests", { ...report, photo: "data:image/png;base64,AAAA" })).status, 400);
@@ -142,4 +147,27 @@ test("changing the password ends other sessions", async () => {
   assert.equal((await citizen("POST", "password", { current: password, next: "another-long-password" })).status, 200);
   assert.equal((await second("GET", "requests")).status, 401);
   assert.equal((await citizen("GET", "requests")).status, 200);
+});
+
+test("a recovery code resets the password once", async () => {
+  const person = client("30"), elsewhere = client("31");
+  await person("POST", "register", { name: "Forgetful", email: "f@example.com", password });
+  assert.equal((await person("POST", "recovery-code", { current: "wrong-password" })).status, 403);
+  const { code } = await person("POST", "recovery-code", { current: password });
+  const next = "a-brand-new-password";
+  assert.equal((await elsewhere("POST", "recover", { email: "f@example.com", code: "AAAA-AAAA-AAAA-AAAA", next })).status, 401);
+  assert.equal((await elsewhere("POST", "recover", { email: "f@example.com", code: code.toLowerCase(), next })).status, 200);
+  assert.equal((await person("GET", "requests")).status, 401);
+  assert.equal((await elsewhere("POST", "recover", { email: "f@example.com", code, next })).status, 401);
+  assert.equal((await client("32")("POST", "login", { email: "f@example.com", password: next })).status, 200);
+});
+
+test("the people list is paged and only for administrators", async () => {
+  for (let i = 0; i < 20; i++) await db.query("insert into users (email, name, password) values ($1, 'P', 'x:y')", [`p${i}@example.com`]);
+  const one = await admin("GET", "users"), two = await admin("GET", "users/2");
+  assert.equal(one.users.length, 20);
+  assert.equal(one.pages, 2);
+  assert.equal(two.users.length, one.total - 20);
+  assert.ok(one.users.every((u) => !("password" in u) && !("recovery_hash" in u)));
+  assert.equal((await client("33")("GET", "users/2")).status, 401);
 });

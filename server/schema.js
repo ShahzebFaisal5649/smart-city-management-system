@@ -27,4 +27,8 @@ export const SCHEMA = [
     request_id integer not null references requests(id) on delete cascade,
     user_id integer not null references users(id) on delete cascade,
     primary key (request_id, user_id))`,
+  `alter table users add column if not exists recovery_hash text`,
+  `create table if not exists invites (
+    code_hash text primary key, role text not null, created_by integer references users(id) on delete cascade,
+    expires_at timestamptz not null, used_at timestamptz)`,
 ];

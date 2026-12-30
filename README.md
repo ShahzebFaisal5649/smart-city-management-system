@@ -21,7 +21,11 @@ Staff
 - Take ownership, set status and priority, write staff-only notes, print a work order, export CSV.
 
 Administrators
-- Change the role of any other account.
+- Change the role of any other account, from a paged list with email addresses masked until shown.
+- Make single-use invite codes (7 days) for new staff and administrators.
+
+Accounts
+- This site sends no email. Each person can make a one-time recovery code on the Account page and use it to set a new password.
 
 Data
 - 3D district map (vehicles, accidents, deaths, death rate, open reports), district profiles and comparison, road safety, health service totals, current weather and air quality, and a clearly labelled modelled demand series.
@@ -46,8 +50,9 @@ npm run dev     # http://localhost:4750
 | Variable | Purpose |
 |---|---|
 | `DATABASE_URL` | Postgres connection string. Without it the data pages work and the request desk reports that it is not connected. |
-| `STAFF_CODE` | Code that makes a new account a staff account. |
-| `ADMIN_CODE` | Code that makes a new account an administrator. |
+| `ADMIN_CODE` | Creates the first administrator only. It stops working once an administrator exists. |
+
+Staff and further administrators join with invite codes made by an administrator.
 
 ## Deployment
 
@@ -69,8 +74,8 @@ Passwords are salted scrypt hashes. Sessions are server side in HttpOnly cookies
 
 ## Limits
 
-- No email verification, password reset or notifications by email or SMS.
-- Reports are not sent to any government body; they are handled by whoever holds the staff codes.
+- No email verification, email password reset or notifications by email or SMS.
+- Reports are not sent to any government body; they are handled by whoever has a staff account.
 - The request list returns the newest 500, the shared list the newest 200.
 - Photos are stored in the database, at most about 200 KB each.
 - District positions on the map are approximate headquarters; there are no district boundaries.
